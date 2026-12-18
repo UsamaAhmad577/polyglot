@@ -1,0 +1,170 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Polyglot - Speech Translation</title>
+</head>
+<body>
+
+    <h1>Polyglot</h1>
+    <h2>Speech-to-Speech Translation</h2>
+
+    <label for="language">Translate into:</label>
+
+    <select id="language">
+        <option value="Chinese">Chinese</option>
+        <option value="Urdu">Urdu</option>
+    </select>
+
+    <br><br>
+
+    <button id="recordBtn">Start Recording</button>
+    <button id="stopBtn" disabled>Stop Recording</button>
+
+    <p id="status">Ready</p>
+
+    <h3>Original Transcript:</h3>
+    <p id="transcript">Your transcript will appear here.</p>
+
+    <h3>Translated Text:</h3>
+    <p id="translatedText">Your translation will appear here.</p>
+
+    <h3>Translated Audio:</h3>
+    <audio id="audioPlayer" controls></audio>
+
+    <h3>Stage Timings:</h3>
+    <p id="timings">Timings will appear here.</p>
+
+    <script>
+        const recordBtn = document.getElementById("recordBtn");
+        const stopBtn = document.getElementById("stopBtn");
+        const language = document.getElementById("language");
+
+        const status = document.getElementById("status");
+        const transcript = document.getElementById("transcript");
+        const translatedText = document.getElementById("translatedText");
+        const audioPlayer = document.getElementById("audioPlayer");
+        const timings = document.getElementById("timings");
+
+        let mediaRecorder;
+        let audioChunks = [];
+
+        recordBtn.addEventListener("click", async () => {
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: true
+                });
+
+                let options = {};
+
+                if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+                    options.mimeType = "audio/webm;codecs=opus";
+                }
+
+                mediaRecorder = new MediaRecorder(stream, options);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+
+                mediaRecorder.onstop = async () => {
+
+                    const audioBlob = new Blob(audioChunks, {
+                        type: mediaRecorder.mimeType
+                    });
+
+                    const formData = new FormData();
+
+                    formData.append(
+                        "file",
+                        audioBlob,
+                        "recording.webm"
+                    );
+
+                    formData.append(
+                        "target_language",
+                        language.value
+                    );
+
+                    status.textContent = "Processing speech...";
+
+                    try {
+                        const response = await fetch("/speak", {
+                            method: "POST",
+                            body: formData
+                        });
+
+                        const result = await response.json();
+
+                        if (!response.ok) {
+                            throw new Error(
+                                result.detail || "Speech translation failed"
+                            );
+                        }
+
+                        // Display original transcript
+                        transcript.textContent = result.transcript;
+
+                        // Display translated text
+                        translatedText.textContent = result.translated_text;
+
+                        // Display audio
+                        audioPlayer.src =
+                            "data:audio/mpeg;base64," + result.audio;
+
+                        audioPlayer.load();
+
+                        // Display stage timings
+                        timings.textContent =
+                            `STT: ${result.timings.stt} seconds | ` +
+                            `Translation: ${result.timings.translation} seconds | ` +
+                            `TTS: ${result.timings.tts} seconds | ` +
+                            `Total: ${result.timings.total} seconds`;
+
+                        status.textContent = "Translation complete";
+
+                        // Start playing the generated speech
+                        await audioPlayer.play();
+
+                    } catch (error) {
+                        status.textContent = "Error: " + error.message;
+                    }
+
+                    stream.getTracks().forEach(track => track.stop());
+                };
+
+                mediaRecorder.start();
+
+                recordBtn.disabled = true;
+                stopBtn.disabled = false;
+
+                status.textContent = "Recording...";
+
+            } catch (error) {
+                status.textContent = "Microphone error: " + error.message;
+            }
+        });
+
+        stopBtn.addEventListener("click", () => {
+
+            if (mediaRecorder && mediaRecorder.state === "recording") {
+
+                mediaRecorder.stop();
+
+                stopBtn.disabled = true;
+                recordBtn.disabled = false;
+
+                status.textContent = "Uploading recording...";
+            }
+        });
+
+    </script>
+
+</body>
+</html>
